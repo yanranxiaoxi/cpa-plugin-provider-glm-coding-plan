@@ -1,93 +1,84 @@
-# cpa-plugin-provider-glm-coding-plan
+# GLM Coding Plan Provider
 
+CPA v8 原生插件，接入 **GLM Coding Plan 中国版（BigModel）** 与 **国际版（Z.AI）**。插件通过 ZCode 官方 CLI OAuth 流程登录，再从 OAuth 得到的账号凭据换取同账号下的 Coding Plan API Key 与 Secret，不需要用户粘贴账号密码。
 
+| 项目 | 值 |
+|---|---|
+| 插件 ID | `provider-glm-coding-plan` |
+| 执行器 ID | `glm-coding-plan` |
+| 中国版账号类型 | `glm-coding-plan-cn` |
+| 国际版账号类型 | `glm-coding-plan-global` |
+| CPAMC OAuth 入口 | `GLM Coding Plan (CN)` / `GLM Coding Plan (Global)` |
+| 模型标签 | `glm` |
+| 模型目录 | 动态获取，无内置模型名单 |
+| 额度 | 动态获取，不内置套餐额度 |
+| 推理协议 | Anthropic Messages 直通；Chat Completions / Responses 由 CPA 转换 |
 
-## Getting started
+## 登录
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+在 CPAMC 的 **OAuth 登录**页面选择对应区域并点击登录。插件会：
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+1. 调用 ZCode CLI OAuth 登录入口，生成一个约 5 分钟有效的浏览器授权链接。
+2. 浏览器授权成功后，轮询得到账号 OAuth JWT 和区域凭据。
+3. 在中国版使用 BigModel 关联凭据、国际版使用 Z.AI 业务凭据，查询默认机构与项目。
+4. 在该项目中查找或创建名为 `zcode-api-key` 的 Coding Plan API Key，并保存 API Key 与 Secret。
 
-## Add your files
+**注意：** BigModel 的旧 Key Secret 读取接口已不可用。如果项目里已经存在旧的 `zcode-api-key`，再次登录时会创建 `zcode-api-key-<随机后缀>` 新 Key 并取得其 Secret；这些 Key 可在智谱控制台管理或删除。插件不会保存账号密码。
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+OAuth 流程、`zcode-api-key` 名称及默认机构/项目的取法参考了公开的 ZCode 客户端实现；本插件不依赖 ZCode 桌面端、额外 Node 服务或验证码侧车。中国版和国际版的令牌、密钥、缓存、额度互不混用。
 
+## 动态模型
+
+登录后请求：
+
+- 中国版：`GET https://open.bigmodel.cn/api/coding/paas/v4/models`
+- 国际版：`GET https://api.z.ai/api/coding/paas/v4/models`
+
+模型集合完全以上游响应为准，**不存在任何硬编码模型清单**。上游当前返回的模型会全部注册；模型 ID 保留上游原始大小写。插件不会以用户请求的模型名扩充目录。上下文、输入模态和 Thinking 能力优先使用上游返回字段；上游缺省时尝试用公开的 [models.dev](https://models.dev) 区域目录补充，公开请求不携带任何用户凭据。公开元数据不可用不会使账号模型目录失效。
+
+模型目录按凭据缓存约 5 分钟，执行推理前会校验请求模型仍在当前目录中。目录为空、密钥无效或上游不可用时不会回退到其他模型或付费端点。
+
+## 额度
+
+额度接口：
+
+- 中国版：`GET https://open.bigmodel.cn/api/monitor/usage/quota/limit`
+- 国际版：`GET https://api.z.ai/api/monitor/usage/quota/limit`
+
+解析 `CREDIT_LIMIT`、旧 `TOKENS_LIMIT` 和 `TIME_LIMIT`，按 `unit`/`number` 识别 5 小时、7 天、每月等窗口；旧格式没有周期字段时按两条 `TOKENS_LIMIT` 的顺序兼容 5 小时和每周。显示剩余积分与百分比，积分最多保留两位小数且不使用科学计数法，重置时间转成 RFC3339 UTC。未知字段不会伪造为零。
+
+若账号额度接口返回不了 Coding Plan 窗口（例如体验套餐或 start-plan 账号），插件会尝试用 OAuth JWT 查询 `zcode.z.ai` 的体验套餐余额并展示实际余额。额度查询失败会返回错误提示，不会显示为“已用尽”。
+
+## 推理与错误
+
+执行器声明输入/输出格式为 `anthropic`，直接向当前区域的 Coding Plan Anthropic 端点发送请求：
+
+- 中国版：`https://open.bigmodel.cn/api/anthropic/v1/messages`
+- 国际版：`https://api.z.ai/api/anthropic/v1/messages`
+
+请求携带 `x-api-key`、`Authorization: Bearer`（均为 `apiKey.secret`）、`anthropic-version`，以及 ZCode 的 User-Agent / App 版本 / Platform / App-Id 头；保留 CPA 传入的 `anthropic-beta`。模型 ID 使用上游目录返回值，不额外改写。
+
+明确识别 GLM 业务错误：`1302`/`1305` 和普通限流映射为临时限流，`1308`/`1310`/`1316`–`1321`/`1005` 或不含歧义的额度耗尽文本映射为凭据级 `credential_quota`，`1309` 为套餐过期，`1301` 为内容安全拒绝，`1113` 为余额/资源包不足。普通 403 不会被误判为额度耗尽；响应中的 `Retry-After` 会保留。
+
+## 安全与范围
+
+- 仅使用用户自己的账号和订阅权益；不共享账号、不转售、不绕过平台计费。OAuth 登录生成的是该账号的普通 Coding Plan API Key，后续请求使用该 Key；不会把 OAuth JWT 当作普通 API Key 用于推理。
+- 不实现 start-plan 自动领取、验证码侧车、跨渠道自动回退、支付或超额消费功能。
+- 建议只用个人账号调试，妥善保管 CPA 的 `auth` 目录和管理密钥；不要把 OAuth 授权链接、账号凭据写入日志或公开场合。
+- 订阅与接口行为以智谱官方文档和实际账号为准；中国版与国际版使用说明、计费规则可能不同。
+
+## 构建与测试
+
+```sh
+go test -race -mod=readonly ./...
+mkdir -p dist
+CGO_ENABLED=1 go build -buildmode=c-shared -trimpath \
+  -ldflags '-s -w -X main.version=0.1.0-dev' \
+  -o dist/provider-glm-coding-plan.so .
 ```
-cd existing_repo
-git remote add origin https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan.git
-git branch -M main
-git push -uf origin main
-```
 
-## Integrate with your tools
+Linux 发布需要 `CGO_ENABLED=1`。仓库的 GitLab CI 使用 `[linux, docker]` Runner：main 分支发布 Linux amd64 Nightly，`v*` 标签构建 Linux/macOS/Windows × amd64/arm64，并由统一注册表收录。发布前请在本地用真实账号完成登录、目录、额度和一次低成本推理验证。
 
-* [Set up project integrations](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/settings/integrations)
+## 第三方参考
 
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+协议实现参考了公开的 ZCode / GLM Coding Plan 客户端与社区插件，详见 `NOTICE`。本仓库与智谱、Z.AI、ZCode 官方无隶属关系。

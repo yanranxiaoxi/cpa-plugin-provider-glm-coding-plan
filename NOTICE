@@ -1,0 +1,31 @@
+GLM Coding Plan Provider
+Copyright (c) 2026 XiaoXi
+
+This is an independent Go implementation of the ZCode CLI OAuth and GLM
+Coding Plan protocol, written for the CLIProxyAPI v8 native plugin ABI.
+It does not include ZCode desktop binaries, ZCode proxy source, captcha
+solver code, or third-party API credentials.
+
+Protocol references consulted while implementing:
+
+- duchm1606/zcode-cpa-plugin
+  https://github.com/duchm1606/zcode-cpa-plugin
+  ZCode OAuth CLI flow, key resolution chain, Coding Plan endpoints and quota
+  response shapes. The upstream project is a port of TriDefender/zcode-api
+  (CC BY-NC-SA 4.0); no source files from that project are copied here.
+
+- wzacolemak/cpa-plugin-zcode-oauth
+  https://github.com/wzacolemak/cpa-plugin-zcode-oauth
+  Additional CLI OAuth, relay/start-plan and quota behaviour references (MIT).
+
+- yetone/magpie
+  https://github.com/yetone/magpie
+  Public notes on GLM Coding Plan catalogue and quota handling.
+
+- Z.AI organisation mark (provider icon), https://github.com/zai-org.png
+  Used as the provider icon for identification only; no endorsement implied.
+
+- models.dev public catalogue, https://models.dev/api.json
+  Optional model capability metadata; no user credentials are sent.
+
+This plugin is distributed under the MIT License. See LICENSE.
