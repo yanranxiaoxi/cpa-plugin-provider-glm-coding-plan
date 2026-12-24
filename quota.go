@@ -203,6 +203,9 @@ func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 			out.Groups = append(out.Groups, api.QuotaGroup{DisplayName: "工具调用额度", Buckets: tools})
 		}
 		if len(out.Groups) > 0 {
+			if len(share) > 0 && !strings.Contains(strings.ToLower(mon.Level+" "+mon.PlanName), "team") && !strings.Contains(mon.PlanName, "团队") {
+				out.Summary = c.personalResetCards(k)
+			}
 			return out, nil
 		}
 	}

@@ -147,6 +147,9 @@ func TestDynamicCatalogCN(t *testing.T) {
 
 func TestQuotaWindowsAndFormatting(t *testing.T) {
 	host, _ := fakeHost(t, func(c hostCall) api.HTTPResponse {
+		if c.URL == cnHost+resetListPath && c.Method == http.MethodGet {
+			return api.HTTPResponse{StatusCode: http.StatusForbidden}
+		}
 		if c.URL != "https://open.bigmodel.cn/api/monitor/usage/quota/limit" || c.Headers.Get("Authorization") != "key-1.secret-1" {
 			t.Fatalf("bad quota request: %s %q", c.URL, c.Headers.Get("Authorization"))
 		}

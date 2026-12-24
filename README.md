@@ -40,6 +40,8 @@ OAuth 流程、`zcode-api-key` 名称及默认机构/项目的取法参考了公
 
 ## 额度
 
+个人版刷新额度时附带只读查询重置卡，按 5 小时、周分别显示可用张数；能确定到期时间时显示最近到期（北京时间）。[社区接口参考](https://github.com/yetone/magpie/blob/26c676e/internal/provider/zhipu_resets_test.go)，并非稳定公开契约；没有权限、缺少字段或请求失败时不显示该项，不影响额度。未识别时不代表没有卡。刷新不使用卡。需要用卡请前往[中国版用量统计](https://bigmodel.cn/coding-plan/personal/usage)或[国际版用量统计](https://z.ai/manage-apikey/coding-plan/personal/usage)确认；周卡同时恢复 5 小时额度，重算周期。使用后再刷新。
+
 额度接口：
 
 - 中国版：`GET https://open.bigmodel.cn/api/monitor/usage/quota/limit`
