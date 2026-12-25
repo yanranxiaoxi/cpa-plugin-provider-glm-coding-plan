@@ -15,6 +15,7 @@ import (
 // for start-plan/billing compatibility; coding-plan requests use the API key
 // and secret resolved through the ZCode OAuth login.
 type credential struct {
+	Note             string `json:"note,omitempty"`
 	Type             string `json:"type"`
 	Provider         string `json:"provider,omitempty"`
 	APIKey           string `json:"api_key,omitempty"`
@@ -99,6 +100,7 @@ func (k credential) auth(raw []byte, name string) api.AuthData {
 		label = providerLabel(k.Type) + " · " + k.Email
 	}
 	meta := object{
+		"note":      k.Note,
 		"type":      k.Type,
 		"label":     label,
 		"auth_kind": "oauth",
