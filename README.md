@@ -1,86 +1,134 @@
+[English](#) | [简体中文](./README.zh-Hans.md)
+
 # GLM Coding Plan Provider
 
-CPA v8 原生插件，接入 **GLM Coding Plan 中国版（BigModel）** 与 **国际版（Z.AI）**。插件通过 ZCode 官方 CLI OAuth 流程登录，再从 OAuth 得到的账号凭据换取同账号下的 Coding Plan API Key 与 Secret，不需要用户粘贴账号密码。
+A native [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) (CPA) v8 plugin that connects the
+GLM Coding Plan, both the China edition ([BigModel](https://bigmodel.cn/)) and the global edition
+([Z.AI](https://z.ai/)). You sign in through the browser with the official ZCode CLI OAuth flow.
 
-| 项目 | 值 |
+This is an unofficial plugin, not affiliated with Zhipu, Z.AI or ZCode.
+
+## Features
+
+| | |
 |---|---|
-| 插件 ID | `provider-glm-coding-plan` |
-| 执行器 ID | `glm-coding-plan` |
-| 中国版账号类型 | `glm-coding-plan-cn` |
-| 国际版账号类型 | `glm-coding-plan-global` |
-| CPAMC OAuth 入口 | `GLM Coding Plan (CN)` / `GLM Coding Plan (Global)` |
-| 模型标签 | `glm` |
-| 模型目录 | 动态获取，无内置模型名单 |
-| 额度 | 动态获取，不内置套餐额度 |
-| 推理协议 | Anthropic Messages 直通；Chat Completions / Responses 由 CPA 转换 |
+| **Two editions** | Separate sign-in entries, account types and endpoints. Tokens, keys and quota are never mixed |
+| **Live model catalogue** | Follows the upstream response, with no built-in list |
+| **Quota** | 5-hour and weekly credits, and personal reset cards when the account may view them |
+| **Protocol** | Anthropic Messages passed straight through; CPA converts Chat Completions and Responses |
 
-## 登录
+## Quick start
 
-在 CPAMC 的 **OAuth 登录**页面选择对应区域并点击登录。插件会：
+You need CPA v8 with plugin support and its management panel, CPAMC.
 
-1. 调用 ZCode CLI OAuth 登录入口，生成一个约 5 分钟有效的浏览器授权链接。
-2. 浏览器授权成功后，轮询得到账号 OAuth JWT 和区域凭据。
-3. 在中国版使用 BigModel 关联凭据、国际版使用 Z.AI 业务凭据，查询默认机构与项目。
-4. 在该项目中查找或创建名为 `zcode-api-key` 的 Coding Plan API Key，并保存 API Key 与 Secret。
+### 1. Install
 
-**注意：** BigModel 的旧 Key Secret 读取接口已不可用。如果项目里已经存在旧的 `zcode-api-key`，再次登录时会创建 `zcode-api-key-<随机后缀>` 新 Key 并取得其 Secret；这些 Key 可在智谱控制台管理或删除。插件不会保存账号密码。
+Add the plugin registry to your CPA config, then install and enable `provider-glm-coding-plan` from the plugin store:
 
-OAuth 流程、`zcode-api-key` 名称及默认机构/项目的取法参考了公开的 ZCode 客户端实现；本插件不依赖 ZCode 桌面端、额外 Node 服务或验证码侧车。中国版和国际版的令牌、密钥、缓存、额度互不混用。
+```yaml
+plugins:
+  enabled: true
+  store-sources:
+    - https://cpa.registry.soraharu.com/registry.json
+```
 
-## 动态模型
+<details>
+<summary>Install manually</summary>
 
-登录后请求：
+Download the package for your platform from [Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/releases) and put the library in the
+matching plugin directory, for example `plugins/linux/amd64/provider-glm-coding-plan.so` (`.dylib` on macOS,
+`.dll` on Windows). Merge this into your config and restart CPA:
 
-- 中国版：`GET https://open.bigmodel.cn/api/coding/paas/v4/models`
-- 国际版：`GET https://api.z.ai/api/coding/paas/v4/models`
+```yaml
+plugins:
+  enabled: true
+  configs:
+    provider-glm-coding-plan:
+      enabled: true
+```
 
-模型集合完全以上游响应为准，**不存在任何硬编码模型清单**。上游当前返回的模型会全部注册；模型 ID 保留上游原始大小写。插件不会以用户请求的模型名扩充目录。上下文、输入模态和 Thinking 能力优先使用上游返回字段；上游缺省时尝试用公开的 [models.dev](https://models.dev) 区域目录补充，公开请求不携带任何用户凭据。公开元数据不可用不会使账号模型目录失效。
+</details>
 
-模型目录按凭据缓存约 5 分钟，执行推理前会校验请求模型仍在当前目录中。目录为空、密钥无效或上游不可用时不会回退到其他模型或付费端点。
+| Channel | Platforms | Registry |
+|---|---|---|
+| Stable | Linux, macOS 12+, Windows; amd64 and arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| Nightly | Linux amd64 | `https://cpa.registry.soraharu.com/nightly/registry.json` |
 
-## 额度
+Use one channel at a time. Linux builds need glibc 2.17 or later, so Alpine and other musl systems are not supported.
 
-个人版刷新额度时附带只读查询重置卡，按 5 小时、周分别显示可用张数；能确定到期时间时显示最近到期（北京时间）。[社区接口参考](https://github.com/yetone/magpie/blob/26c676e/internal/provider/zhipu_resets_test.go)，并非稳定公开契约；没有权限、缺少字段或请求失败时不显示该项，不影响额度。未识别时不代表没有卡。刷新不使用卡。需要用卡请前往[中国版用量统计](https://bigmodel.cn/coding-plan/personal/usage)或[国际版用量统计](https://z.ai/manage-apikey/coding-plan/personal/usage)确认；周卡同时恢复 5 小时额度，重算周期。使用后再刷新。
+### 2. Connect an account
 
-额度接口：
+In CPAMC open **OAuth Login**, pick the entry that matches your account and authorise in the browser within
+about 5 minutes.
 
-- 中国版：`GET https://open.bigmodel.cn/api/monitor/usage/quota/limit`
-- 国际版：`GET https://api.z.ai/api/monitor/usage/quota/limit`
+| Entry | Account type | API host |
+|---|---|---|
+| GLM Coding Plan (CN) | `glm-coding-plan-cn` | `open.bigmodel.cn` |
+| GLM Coding Plan (Global) | `glm-coding-plan-global` | `api.z.ai` |
 
-解析 `CREDIT_LIMIT`、旧 `TOKENS_LIMIT` 和 `TIME_LIMIT`，按 `unit`/`number` 识别 5 小时、7 天、每月等窗口；旧格式没有周期字段时按两条 `TOKENS_LIMIT` 的顺序兼容 5 小时和每周。显示剩余积分与百分比，积分最多保留两位小数且不使用科学计数法，重置时间转成 RFC3339 UTC。未知字段不会伪造为零。
+The plugin then finds or creates a Coding Plan API key named `zcode-api-key` in the default project.
+BigModel no longer lets existing secrets be read back, so signing in again may create another key named
+`zcode-api-key-<random suffix>`. You can delete unused keys in the console.
 
-若账号额度接口返回不了 Coding Plan 窗口（例如体验套餐或 start-plan 账号），插件会尝试用 OAuth JWT 查询 `zcode.z.ai` 的体验套餐余额并展示实际余额。额度查询失败会返回错误提示，不会显示为“已用尽”。
+### 3. Check the result
 
-## 推理与错误
+The account appears under **Auth Files**, where you can view its models and set aliases or exclusions.
+Refresh **Quota Management** to see the balance.
 
-执行器声明输入/输出格式为 `anthropic`，直接向当前区域的 Coding Plan Anthropic 端点发送请求：
+## Models
 
-- 中国版：`https://open.bigmodel.cn/api/anthropic/v1/messages`
-- 国际版：`https://api.z.ai/api/anthropic/v1/messages`
+- Every model returned upstream is registered under its original ID. The catalogue is cached for about 5 minutes per credential and checked before each request.
+- Missing context, modality or thinking details are filled in from the public [models.dev](https://models.dev) catalogue. That request carries no credentials.
+- If the catalogue is empty or unavailable, the plugin does not fall back to another model or a paid endpoint.
 
-请求携带 `x-api-key`、`Authorization: Bearer`（均为 `apiKey.secret`）、`anthropic-version`，以及 ZCode 的 User-Agent / App 版本 / Platform / App-Id 头；保留 CPA 传入的 `anthropic-beta`。模型 ID 使用上游目录返回值，不额外改写。
+## Quota
 
-明确识别 GLM 业务错误：`1302`/`1305` 和普通限流映射为临时限流，`1308`/`1310`/`1316`–`1321`/`1005` 或不含歧义的额度耗尽文本映射为凭据级 `credential_quota`，`1309` 为套餐过期，`1301` 为内容安全拒绝，`1113` 为余额/资源包不足。普通 403 不会被误判为额度耗尽；响应中的 `Retry-After` 会保留。
+- Shows remaining credits and percentages for the windows returned upstream. Unknown fields are not shown as zero.
+- Trial accounts without Coding Plan windows show their trial balance instead.
+- Reset cards are read-only: the plugin shows the count and nearest expiry, and never uses one. A missing entry does not prove you have none. Use cards on the [China](https://bigmodel.cn/coding-plan/personal/usage) or [global](https://z.ai/manage-apikey/coding-plan/personal/usage) usage page.
 
-## 安全与范围
+## Errors
 
-- 仅使用用户自己的账号和订阅权益；不共享账号、不转售、不绕过平台计费。OAuth 登录生成的是该账号的普通 Coding Plan API Key，后续请求使用该 Key；不会把 OAuth JWT 当作普通 API Key 用于推理。
-- 不实现 start-plan 自动领取、验证码侧车、跨渠道自动回退、支付或超额消费功能。
-- 建议只用个人账号调试，妥善保管 CPA 的 `auth` 目录和管理密钥；不要把 OAuth 授权链接、账号凭据写入日志或公开场合。
-- 订阅与接口行为以智谱官方文档和实际账号为准；中国版与国际版使用说明、计费规则可能不同。
+| Upstream code | Meaning |
+|---|---|
+| `1302`, `1305` | Temporary rate limit |
+| `1005`, `1308`, `1310`, `1316`–`1321` | Quota used up; the credential cools down |
+| `1309` | Plan expired |
+| `1301` | Rejected by content safety |
+| `1113` | Insufficient balance or resource pack |
 
-## 构建与测试
+An ordinary 403 is not treated as used-up quota, and `Retry-After` is preserved.
+
+## Security
+
+- Credential files grant access to your account. Restrict who can read them and the management panel, and never commit, share or log them.
+- Do not share sign-in links. Use HTTPS when CPA is reachable from a public network.
+- Your account password is never requested or stored. Inference uses the Coding Plan API key, not the OAuth token.
+- The plugin does not claim trial plans, solve captchas, make payments or spend beyond the plan.
+- Upstream APIs and terms may change. Make sure your use is permitted.
+
+## Development
+
+Requires Go 1.26.12, CGO and a C compiler. On Linux:
 
 ```sh
 go test -race -mod=readonly ./...
 mkdir -p dist
-CGO_ENABLED=1 go build -buildmode=c-shared -trimpath \
+CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
   -ldflags '-s -w -X main.version=0.1.0-dev' \
   -o dist/provider-glm-coding-plan.so .
 ```
 
-Linux 发布需要 `CGO_ENABLED=1`。仓库的 GitLab CI 使用 `[linux, docker]` Runner：main 分支发布 Linux amd64 Nightly，`v*` 标签构建 Linux/macOS/Windows × amd64/arm64，并由统一注册表收录。发布前请在本地用真实账号完成登录、目录、额度和一次低成本推理验证。
+| Trigger | Published |
+|---|---|
+| Push to `main` | Nightly for Linux amd64; only the latest is kept |
+| `vX.Y.Z` tag | Stable packages for 6 platforms and a GitLab Release |
 
-## 第三方参考
+Both refresh the [plugin registry](https://gitlab.soraharu.com/XiaoXi/cpa-plugins-registry), which also documents how
+long older packages are kept.
 
-协议实现参考了公开的 ZCode / GLM Coding Plan 客户端与社区插件，详见 `NOTICE`。本仓库与智谱、Z.AI、ZCode 官方无隶属关系。
+## Licence
+
+[MIT](LICENSE). Redistributions must keep [NOTICE](NOTICE). The provider's name and icon are used for identification only.
+
+Protocol references are listed in [NOTICE](NOTICE).

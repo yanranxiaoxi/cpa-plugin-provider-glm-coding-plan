@@ -1,0 +1,128 @@
+[English](./README.md) | [简体中文](#)
+
+# GLM Coding Plan Provider
+
+[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）v8 原生插件，用于接入 GLM Coding Plan
+中国版（[BigModel](https://bigmodel.cn/)）与国际版（[Z.AI](https://z.ai/)）。通过 ZCode 官方 CLI 的 OAuth 流程在浏览器中登录。
+
+本项目为非官方插件，与智谱、Z.AI 或 ZCode 无隶属关系。
+
+## 特性
+
+| | |
+|---|---|
+| **双版本** | 登录入口、账号类型和接口地址各自独立，令牌、密钥和额度互不混用 |
+| **动态模型目录** | 以上游响应为准，没有内置名单 |
+| **额度** | 显示 5 小时及每周积分，账号有权限时显示个人重置卡 |
+| **协议** | Anthropic Messages 直通，Chat Completions 与 Responses 由 CPA 转换 |
+
+## 快速开始
+
+需要支持插件的 CPA v8 及其管理面板 CPAMC。
+
+### 1. 安装
+
+在 CPA 配置中加入插件源，然后在插件商店安装并启用 `provider-glm-coding-plan`：
+
+```yaml
+plugins:
+  enabled: true
+  store-sources:
+    - https://cpa.registry.soraharu.com/registry.json
+```
+
+<details>
+<summary>手动安装</summary>
+
+从 [Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/releases) 下载对应平台的安装包，将动态库放入相应的插件目录，例如
+`plugins/linux/amd64/provider-glm-coding-plan.so`（macOS 为 `.dylib`，Windows 为 `.dll`）。合并以下配置并重启 CPA：
+
+```yaml
+plugins:
+  enabled: true
+  configs:
+    provider-glm-coding-plan:
+      enabled: true
+```
+
+</details>
+
+| 通道 | 平台 | 插件源 |
+|---|---|---|
+| 正式版 | Linux、macOS 12+、Windows，amd64 与 arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| Nightly | Linux amd64 | `https://cpa.registry.soraharu.com/nightly/registry.json` |
+
+两个通道请二选一。Linux 包需要 glibc 2.17 及以上，不支持 Alpine 等 musl 系统。
+
+### 2. 接入账号
+
+在 CPAMC 打开 **OAuth 登录**，按账号所属版本选择入口，并在约 5 分钟内于浏览器中完成授权。
+
+| 入口 | 账号类型 | 接口域名 |
+|---|---|---|
+| GLM Coding Plan (CN) | `glm-coding-plan-cn` | `open.bigmodel.cn` |
+| GLM Coding Plan (Global) | `glm-coding-plan-global` | `api.z.ai` |
+
+随后插件会在默认项目中查找或创建名为 `zcode-api-key` 的 Coding Plan API Key。BigModel 已不支持读取旧 Key 的 Secret，
+因此再次登录时可能新建名为 `zcode-api-key-<随机后缀>` 的 Key，不用的 Key 可在控制台删除。
+
+### 3. 确认结果
+
+账号会出现在**认证文件**中，可在此查看模型、设置别名和排除规则。在**额度管理**中刷新即可查看余额。
+
+## 模型
+
+- 上游返回的模型全部注册，并保留原始 ID。目录按凭据缓存约 5 分钟，每次请求前都会校验。
+- 缺少上下文、模态或思考能力信息时，从公开的 [models.dev](https://models.dev) 目录补充，该请求不携带任何凭据。
+- 目录为空或不可用时，不会回退到其他模型或付费端点。
+
+## 额度
+
+- 按上游返回的窗口显示剩余积分与百分比，未知字段不会显示为零。
+- 没有 Coding Plan 窗口的体验账号，改为显示体验套餐余额。
+- 重置卡为只读：只显示张数和最近到期时间，不会使用卡。未显示不代表没有卡。用卡请前往[中国版](https://bigmodel.cn/coding-plan/personal/usage)或[国际版](https://z.ai/manage-apikey/coding-plan/personal/usage)用量页面。
+
+## 错误码
+
+| 上游错误码 | 含义 |
+|---|---|
+| `1302`、`1305` | 临时限流 |
+| `1005`、`1308`、`1310`、`1316`–`1321` | 额度用尽，冷却该凭据 |
+| `1309` | 套餐过期 |
+| `1301` | 内容安全拒绝 |
+| `1113` | 余额或资源包不足 |
+
+普通 403 不会被当作额度用尽，`Retry-After` 会保留。
+
+## 安全
+
+- 认证文件等同于账号访问权限。请限制认证文件和管理面板的访问，切勿提交、分享或写入日志。
+- 不要分享登录链接。CPA 可从公网访问时，请使用 HTTPS。
+- 插件不会索取或保存账号密码。推理使用 Coding Plan API Key，而不是 OAuth 令牌。
+- 不提供领取体验套餐、处理验证码、支付或超额消费功能。
+- 上游接口与条款可能变化，请确认你的使用方式符合平台规定。
+
+## 开发
+
+需要 Go 1.26.12、CGO 和 C 编译器。以 Linux 为例：
+
+```sh
+go test -race -mod=readonly ./...
+mkdir -p dist
+CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
+  -ldflags '-s -w -X main.version=0.1.0-dev' \
+  -o dist/provider-glm-coding-plan.so .
+```
+
+| 触发 | 发布内容 |
+|---|---|
+| 推送 `main` | Linux amd64 Nightly，只保留最新一个 |
+| `vX.Y.Z` 标签 | 6 个平台的正式包，并创建 GitLab Release |
+
+两者都会刷新[插件注册表](https://gitlab.soraharu.com/XiaoXi/cpa-plugins-registry)，旧包的保留规则也见该仓库。
+
+## 许可证
+
+[MIT](LICENSE)。再分发时请保留 [NOTICE](NOTICE)。服务商名称与图标仅用于标识。
+
+协议实现的参考来源见 [NOTICE](NOTICE)。
