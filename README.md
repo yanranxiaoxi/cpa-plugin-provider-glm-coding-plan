@@ -85,6 +85,7 @@ Refresh **Quota Management** to see the balance.
 
 - Shows remaining credits and percentages for the windows returned upstream. Unknown fields are not shown as zero.
 - Trial accounts without Coding Plan windows show their trial balance instead.
+- Trial balances use a separate JWT. A rejected balance login (401) calls for a new browser login, not renewal of the model key. Check permissions on 403 and retry temporary connection errors. CPA refresh does not rotate these credentials; quota errors alone do not disable inference.
 - Reset cards are read-only: the plugin shows the count and nearest expiry, and never uses one. A missing entry does not prove you have none. Use cards on the [China](https://bigmodel.cn/coding-plan/personal/usage) or [global](https://z.ai/manage-apikey/coding-plan/personal/usage) usage page.
 
 ## Errors

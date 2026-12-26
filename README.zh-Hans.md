@@ -80,6 +80,7 @@ plugins:
 
 - 按上游返回的窗口显示剩余积分与百分比，未知字段不会显示为零。
 - 没有 Coding Plan 窗口的体验账号，改为显示体验套餐余额。
+- 体验余额使用独立 JWT。余额认证失败（401）时请重新进行浏览器登录，403 请检查套餐权限，连接错误请稍后重试。CPA「续期」不会换发这些凭据；额度查询失败本身不会禁用推理密钥。
 - 重置卡为只读：只显示张数和最近到期时间，不会使用卡。未显示不代表没有卡。用卡请前往[中国版](https://bigmodel.cn/coding-plan/personal/usage)或[国际版](https://z.ai/manage-apikey/coding-plan/personal/usage)用量页面。
 
 ## 错误码

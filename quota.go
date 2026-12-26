@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	abi "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	api "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
@@ -79,8 +78,27 @@ func resetTime(raw json.RawMessage) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
+// Neither a quota denial nor a failed trial fallback should mark the inference
+// credential invalid. Only report authentication failure on an explicit 401.
+func quotaStatus(source string, code int) error {
+	switch code {
+	case http.StatusUnauthorized:
+		return fmt.Errorf("%s 未通过认证（401），请重新登录", source)
+	case http.StatusForbidden:
+		return fmt.Errorf("%s 访问被拒绝（403），请检查套餐和账号权限", source)
+	case http.StatusTooManyRequests:
+		return fmt.Errorf("%s 请求过于频繁（429），请稍后重试", source)
+	default:
+		return fmt.Errorf("%s 请求失败（状态码 %d）", source, code)
+	}
+}
+
 func (c client) monitorQuota(k credential) (monitorData, error) {
 	var out monitorData
+	source := "GLM 套餐额度"
+	if k.Secret == "" && k.OAuthAccessToken != "" {
+		source = "GLM 套餐额度 OAuth 授权"
+	}
 	target := endpointHost(k.Type) + "/api/monitor/usage/quota/limit"
 	h := http.Header{
 		"Accept":        {"application/json"},
@@ -92,11 +110,14 @@ func (c client) monitorQuota(k credential) (monitorData, error) {
 		return out, errors.New("GLM 额度服务连接失败")
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return out, fmt.Errorf("GLM 额度服务 HTTP %d", res.StatusCode)
+		return out, quotaStatus(source, res.StatusCode)
 	}
-	data, _, _, err := parseBizEnvelope(res.Body)
+	data, code, _, err := parseBizEnvelope(res.Body)
 	if err != nil {
-		return out, errors.New("GLM 额度服务返回业务错误")
+		if code == 0 {
+			return out, errors.New("GLM 额度响应格式异常")
+		}
+		return out, quotaStatus(source, code)
 	}
 	if json.Unmarshal(data, &out) != nil {
 		return out, errors.New("GLM 额度响应格式异常")
@@ -134,18 +155,22 @@ func (c client) startPlanBalances(k credential) ([]struct {
 		return out, errors.New("体验套餐余额查询连接失败")
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return out, fmt.Errorf("体验套餐余额查询 HTTP %d", res.StatusCode)
+		return out, quotaStatus("GLM 体验套餐余额授权", res.StatusCode)
+	}
+	data, code, _, err := parseBizEnvelope(res.Body)
+	if err != nil {
+		if code == 0 {
+			return out, errors.New("体验套餐余额响应格式异常")
+		}
+		return out, quotaStatus("GLM 体验套餐余额授权", code)
 	}
 	var env struct {
-		Code int `json:"code"`
-		Data struct {
-			Balances []bal `json:"balances"`
-		} `json:"data"`
+		Balances []bal `json:"balances"`
 	}
-	if json.Unmarshal(res.Body, &env) != nil || (env.Code != 0 && env.Code != 200) {
+	if json.Unmarshal(data, &env) != nil {
 		return out, errors.New("体验套餐余额响应格式异常")
 	}
-	for _, b := range env.Data.Balances {
+	for _, b := range env.Balances {
 		r, okR := parseFloat(b.Remaining)
 		t, okT := parseFloat(b.Total)
 		u, okU := parseFloat(b.Used)
@@ -167,10 +192,13 @@ func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 	if k.Disabled {
 		return out, errors.New("GLM Coding Plan 凭据已禁用")
 	}
-	if k.readToken() == "" {
+	var mon monitorData
+	var monErr error
+	if k.readToken() != "" {
+		mon, monErr = c.monitorQuota(k)
+	} else if k.JWT == "" {
 		return out, errors.New("GLM Coding Plan 凭据缺少令牌，请重新登录")
 	}
-	mon, monErr := c.monitorQuota(k)
 	if monErr == nil {
 		if name := strings.TrimSpace(cmpString(mon.PlanName, mon.Level)); name != "" {
 			out.Subscription = &api.QuotaSubscription{Plan: name, TierName: name, TierID: mon.Level}
@@ -211,10 +239,17 @@ func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 	}
 	// Some GLM Coding Plan trials / start plans only expose a billing balance.
 	if k.JWT != "" {
-		if balances, err := c.startPlanBalances(k); err == nil && len(balances) > 0 {
+		balances, err := c.startPlanBalances(k)
+		if err != nil {
+			if monErr != nil {
+				return out, fmt.Errorf("%v；%w", monErr, err)
+			}
+			return out, err
+		}
+		if len(balances) > 0 {
 			var g api.QuotaGroup
 			remaining, total := 0.0, 0.0
-			hasTotal := true
+			hasTotal, hasRemaining := true, true
 			for _, b := range balances {
 				name := strings.TrimSpace(b.ShowName)
 				if name == "" {
@@ -233,12 +268,13 @@ func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 				} else {
 					total += b.Total
 				}
+				hasRemaining = hasRemaining && b.HasRemaining
 			}
 			if len(g.Buckets) > 0 {
 				g.DisplayName = "体验套餐余额"
 				out.Groups = append(out.Groups, g)
 			}
-			if remaining > 0 || len(g.Buckets) > 0 {
+			if hasRemaining {
 				out.Summary = append(out.Summary, api.QuotaMetric{Key: "remaining", Label: "体验套餐剩余积分", Value: remaining, Unit: "credits", Format: "number"})
 			}
 			if hasTotal && total > 0 {
@@ -361,7 +397,3 @@ func clamp01(v float64) float64 {
 	}
 	return v
 }
-
-var (
-	_ = abi.NewError
-)
