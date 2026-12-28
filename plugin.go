@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	executorID     = "glm-coding-plan"
 	pluginID       = "provider-glm-coding-plan"
 	display        = "GLM Coding Plan"
 	cnProvider     = "glm-coding-plan-cn"
@@ -114,7 +113,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 	case abi.MethodPluginShutdown:
 		s.Close()
 		return object{"shutdown": true}, nil
-	case abi.MethodAuthIdentifier:
+	case abi.MethodAuthIdentifier, abi.MethodExecutorIdentifier, abi.MethodQuotaIdentifier:
 		return object{
 			"identifier":           cnProvider,
 			"identifiers":          []string{cnProvider, globalProvider},
@@ -124,8 +123,6 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 				{Identifier: globalProvider, Name: display + " (Global)", Logo: oauthLogoURL},
 			},
 		}, nil
-	case abi.MethodExecutorIdentifier, abi.MethodQuotaIdentifier:
-		return object{"identifier": executorID}, nil
 	case abi.MethodManagementRegister:
 		return object{"resources": []api.ResourceRoute{}, "routes": []api.ManagementRoute{}}, nil
 	case abi.MethodManagementHandle:
@@ -174,7 +171,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 		}
 		return api.AuthRefreshResponse{Auth: auth, NextRefreshAfter: time.Now().Add(12 * time.Hour)}, nil
 	case abi.MethodModelStatic:
-		return api.ModelResponse{Provider: executorID, Models: []api.ModelInfo{}}, nil
+		return api.ModelResponse{Provider: cnProvider, Models: []api.ModelInfo{}}, nil
 	case abi.MethodModelForAuth:
 		var r api.AuthModelRequest
 		if err := json.Unmarshal(raw, &r); err != nil {
