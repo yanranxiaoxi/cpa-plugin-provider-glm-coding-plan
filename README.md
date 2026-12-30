@@ -1,6 +1,8 @@
-[English](#) | [简体中文](./README.zh-Hans.md)
+[English](./README.md) | [简体中文](./README.zh-Hans.md)
 
 # GLM Coding Plan Provider
+
+[GitHub Releases](https://github.com/yanranxiaoxi/cpa-plugin-provider-glm-coding-plan/releases) · [GitLab Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/releases)
 
 A native [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) (CPA) v8 plugin that connects the
 GLM Coding Plan, both the China edition ([BigModel](https://bigmodel.cn/)) and the global edition
@@ -10,7 +12,7 @@ This is an unofficial plugin, not affiliated with Zhipu, Z.AI or ZCode.
 
 ## Features
 
-| | |
+| Feature | Details |
 |---|---|
 | **Two editions** | Separate sign-in entries, account types and endpoints. Tokens, keys and quota are never mixed |
 | **Live model catalogue** | Follows the upstream response, with no built-in list |
@@ -23,7 +25,7 @@ You need CPA v8 with plugin support and its management panel, CPAMC.
 
 ### 1. Install
 
-Add the plugin registry to your CPA config, then install and enable `provider-glm-coding-plan` from the plugin store:
+Merge the following settings into your existing CPA configuration. The example uses GitLab Stable. For GitHub Releases or Nightly, replace the URL with the corresponding one below. Restart CPA, then install and enable `provider-glm-coding-plan` in the CPAMC plugin store.
 
 ```yaml
 plugins:
@@ -35,8 +37,8 @@ plugins:
 <details>
 <summary>Install manually</summary>
 
-Download the package for your platform from [Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/releases) and put the library in the
-matching plugin directory, for example `plugins/linux/amd64/provider-glm-coding-plan.so` (`.dylib` on macOS,
+Use either release link above to download the ZIP for the **OS and architecture of the CPA process**. Verify its SHA-256 against `checksums.txt` (GitHub) or `SHA256SUMS` (GitLab) for the same release. Extract only the top-level library, keeping its filename. Example:
+`plugins/linux/amd64/provider-glm-coding-plan.so` (`.dylib` on macOS,
 `.dll` on Windows). Merge this into your config and restart CPA:
 
 ```yaml
@@ -51,15 +53,15 @@ plugins:
 
 | Channel | Platforms | Registry |
 |---|---|---|
-| Stable | Linux, macOS 12+, Windows; amd64 and arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| GitLab Stable | Linux, macOS 12+, Windows; amd64 and arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| GitHub Releases | Linux, macOS 12+, Windows; amd64 and arm64 | `https://cpa.registry.soraharu.com/github/registry.json` |
 | Nightly | Linux amd64 | `https://cpa.registry.soraharu.com/nightly/registry.json` |
 
 Use one channel at a time. Linux builds need glibc 2.17 or later, so Alpine and other musl systems are not supported.
 
 ### 2. Connect an account
 
-In CPAMC open **OAuth Login**, pick the entry that matches your account and authorise in the browser within
-about 5 minutes.
+In CPAMC, open **OAuth Login** and choose the site where your Coding Plan is active. Complete the browser authorisation before the session expires and keep CPAMC open. The plugin polls for approval; you do not need to paste an API key or a callback URL.
 
 | Entry | Account type | API host |
 |---|---|---|
@@ -72,8 +74,9 @@ BigModel no longer lets existing secrets be read back, so signing in again may c
 
 ### 3. Check the result
 
-The account appears under **Auth Files**, where you can view its models and set aliases or exclusions.
-Refresh **Quota Management** to see the balance.
+In **Auth Files**, confirm the account was saved and inspect its model list. Refresh **Quota Management** for usage. To test inference, send a short message to a model listed for this account. Requests may consume credits.
+
+Use the regional account type in custom routes. Since v1.0.3, the executor and quota provider use `glm-coding-plan-cn` and `glm-coding-plan-global`, not the former shared `glm-coding-plan`. Existing regional credentials do not need to be replaced.
 
 ## Models
 
@@ -123,7 +126,7 @@ CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
 | Trigger | Published |
 |---|---|
 | Push to `main` | Nightly for Linux amd64; only the latest is kept |
-| `vX.Y.Z` tag | Stable packages for 6 platforms and a GitLab Release |
+| `vX.Y.Z` tag | GitLab Release for 6 platforms; a separate job mirrors the same ZIPs to GitHub Releases |
 
 Both refresh the [plugin registry](https://gitlab.soraharu.com/XiaoXi/cpa-plugins-registry), which also documents how
 long older packages are kept.

@@ -1,6 +1,8 @@
-[English](./README.md) | [简体中文](#)
+[English](./README.md) | [简体中文](./README.zh-Hans.md)
 
 # GLM Coding Plan Provider
+
+[GitHub Releases](https://github.com/yanranxiaoxi/cpa-plugin-provider-glm-coding-plan/releases) · [GitLab Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/releases)
 
 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）v8 原生插件，用于接入 GLM Coding Plan
 中国版（[BigModel](https://bigmodel.cn/)）与国际版（[Z.AI](https://z.ai/)）。通过 ZCode 官方 CLI 的 OAuth 流程在浏览器中登录。
@@ -9,7 +11,7 @@
 
 ## 特性
 
-| | |
+| 功能 | 说明 |
 |---|---|
 | **双版本** | 登录入口、账号类型和接口地址各自独立，令牌、密钥和额度互不混用 |
 | **动态模型目录** | 以上游响应为准，没有内置名单 |
@@ -22,7 +24,7 @@
 
 ### 1. 安装
 
-在 CPA 配置中加入插件源，然后在插件商店安装并启用 `provider-glm-coding-plan`：
+将以下设置合并到 CPA 的现有配置中。示例使用 GitLab 正式源；如需 GitHub Releases 或 Nightly，请用下表中的对应地址替换示例地址。重启 CPA，在 CPAMC 插件商店安装并启用 `provider-glm-coding-plan`。
 
 ```yaml
 plugins:
@@ -34,7 +36,7 @@ plugins:
 <details>
 <summary>手动安装</summary>
 
-从 [Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-glm-coding-plan/-/releases) 下载对应平台的安装包，将动态库放入相应的插件目录，例如
+从上方任一发布页下载适用于 CPA 所在系统和处理器架构的 ZIP。对照同一版本的 `checksums.txt`（GitHub）或 `SHA256SUMS`（GitLab）校验 ZIP 的 SHA-256。只解压根目录下的动态库，保留原文件名，例如
 `plugins/linux/amd64/provider-glm-coding-plan.so`（macOS 为 `.dylib`，Windows 为 `.dll`）。合并以下配置并重启 CPA：
 
 ```yaml
@@ -49,14 +51,15 @@ plugins:
 
 | 通道 | 平台 | 插件源 |
 |---|---|---|
-| 正式版 | Linux、macOS 12+、Windows，amd64 与 arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| GitLab Stable | Linux、macOS 12+、Windows，amd64 与 arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| GitHub Releases | Linux、macOS 12+、Windows，amd64 与 arm64 | `https://cpa.registry.soraharu.com/github/registry.json` |
 | Nightly | Linux amd64 | `https://cpa.registry.soraharu.com/nightly/registry.json` |
 
-两个通道请二选一。Linux 包需要 glibc 2.17 及以上，不支持 Alpine 等 musl 系统。
+同一插件只选一个源。Linux 包需要 glibc 2.17 及以上，不支持 Alpine 等 musl 系统。
 
 ### 2. 接入账号
 
-在 CPAMC 打开 **OAuth 登录**，按账号所属版本选择入口，并在约 5 分钟内于浏览器中完成授权。
+在 CPAMC 中打开 **OAuth 登录**，选择已开通 Coding Plan 的站点。在链接过期前完成浏览器授权，并保持管理页打开。插件会轮询授权结果，无需粘贴 API Key 或回调链接。
 
 | 入口 | 账号类型 | 接口域名 |
 |---|---|---|
@@ -68,7 +71,9 @@ plugins:
 
 ### 3. 确认结果
 
-账号会出现在**认证文件**中，可在此查看模型、设置别名和排除规则。在**额度管理**中刷新即可查看余额。
+在 **认证文件** 中确认账号已保存并查看模型列表，再到 **额度管理** 刷新用量。首次测试请选择该账号实际列出的模型，发送一条简短消息；请求可能消耗额度。
+
+自 v1.0.3 起，执行器与额度服务按区域注册。若自定义路由仍引用共享标识 `glm-coding-plan`，请改用 `glm-coding-plan-cn` 或 `glm-coding-plan-global`。已有分区凭据无需更换。
 
 ## 模型
 
@@ -118,7 +123,7 @@ CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
 | 触发 | 发布内容 |
 |---|---|
 | 推送 `main` | Linux amd64 Nightly，只保留最新一个 |
-| `vX.Y.Z` 标签 | 6 个平台的正式包，并创建 GitLab Release |
+| `vX.Y.Z` 标签 | GitLab 发布 6 个平台的正式包，独立作业将相同 ZIP 同步到 GitHub Releases |
 
 两者都会刷新[插件注册表](https://gitlab.soraharu.com/XiaoXi/cpa-plugins-registry)，旧包的保留规则也见该仓库。
 
